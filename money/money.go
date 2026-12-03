@@ -47,7 +47,24 @@ func validCurrency(c string) bool {
 
 func (m Money) IsZero() bool                  { return m.Amount.IsZero() }
 func (m Money) IsNegative() bool              { return m.Amount.IsNegative() }
+func (m Money) IsPositive() bool              { return m.Amount.IsPositive() }
 func (m Money) SameCurrency(other Money) bool { return m.Currency == other.Currency }
+
+// Equal reports whether m and other have the same currency and numerically
+// equal amounts (regardless of trailing decimal scale).
+func (m Money) Equal(other Money) bool {
+	return m.SameCurrency(other) && m.Amount.Equal(other.Amount)
+}
+
+// Neg returns the negated amount in the receiver's currency.
+func (m Money) Neg() Money {
+	return Money{Amount: m.Amount.Neg(), Currency: m.Currency}
+}
+
+// Abs returns the absolute amount in the receiver's currency.
+func (m Money) Abs() Money {
+	return Money{Amount: m.Amount.Abs(), Currency: m.Currency}
+}
 
 // Add returns the sum of the two amounts, keeping the receiver's currency. The
 // caller is responsible for ensuring the currencies match (see SameCurrency).

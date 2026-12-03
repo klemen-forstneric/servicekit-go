@@ -66,3 +66,55 @@ func TestNew_InvalidCurrencyIsCoded(t *testing.T) {
 	assert.Equal(t, "invalid_currency", errorsx.Code(err))
 	assert.ErrorIs(t, err, money.ErrInvalidCurrency)
 }
+
+func TestIsPositive(t *testing.T) {
+	pos, _ := money.New(decimal.NewFromInt(5), "TOK")
+	zero, _ := money.New(decimal.Zero, "TOK")
+	neg, _ := money.New(decimal.NewFromInt(-5), "TOK")
+
+	assert.True(t, pos.IsPositive())
+	assert.False(t, zero.IsPositive())
+	assert.False(t, neg.IsPositive())
+}
+
+func TestEqual(t *testing.T) {
+	a, _ := money.New(decimal.RequireFromString("10"), "USD")
+	b, _ := money.New(decimal.RequireFromString("10.00"), "USD")
+	c, _ := money.New(decimal.RequireFromString("10"), "EUR")
+	d, _ := money.New(decimal.RequireFromString("11"), "USD")
+	zeroUSD, _ := money.New(decimal.Zero, "USD")
+	zeroEUR, _ := money.New(decimal.Zero, "EUR")
+
+	assert.True(t, a.Equal(b))
+	assert.False(t, a.Equal(c))
+	assert.False(t, a.Equal(d))
+	assert.False(t, zeroUSD.Equal(zeroEUR))
+}
+
+func TestNeg(t *testing.T) {
+	pos, _ := money.New(decimal.RequireFromString("12.5"), "TOK")
+	neg := pos.Neg()
+	assert.Equal(t, "TOK", neg.Currency)
+	assert.True(t, neg.Amount.Equal(decimal.RequireFromString("-12.5")))
+	assert.True(t, pos.Amount.Equal(decimal.RequireFromString("12.5")))
+
+	back := neg.Neg()
+	assert.True(t, back.Equal(pos))
+
+	zero, _ := money.New(decimal.Zero, "TOK")
+	assert.True(t, zero.Neg().Equal(zero))
+}
+
+func TestAbs(t *testing.T) {
+	neg, _ := money.New(decimal.RequireFromString("-12.5"), "TOK")
+	pos, _ := money.New(decimal.RequireFromString("12.5"), "TOK")
+
+	got := neg.Abs()
+	assert.True(t, got.Equal(pos))
+	assert.True(t, neg.Amount.Equal(decimal.RequireFromString("-12.5")))
+
+	assert.True(t, pos.Abs().Equal(pos))
+
+	zero, _ := money.New(decimal.Zero, "TOK")
+	assert.True(t, zero.Abs().Equal(zero))
+}
