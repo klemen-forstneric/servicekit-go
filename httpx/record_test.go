@@ -239,13 +239,19 @@ func TestRecordLogsBodyOnOtherPaths(t *testing.T) {
 func TestRecordConfigLogsBody(t *testing.T) {
 	cfg := httpx.RecordConfig{
 		SkipBodyPaths:  []string{"/auth/"},
-		SkipBodyRoutes: []httpx.Route{{Path: "/creators"}, {Method: http.MethodPost, Path: "/uploads"}},
+		SkipBodyRoutes: []httpx.Route{{Path: "/creators"}, {Method: http.MethodPost, Path: "/uploads"}, {Path: "/media/:id"}},
 	}
 
 	for _, tc := range []struct {
 		method, path string
 		logs         bool
 	}{
+		{"GET", "/media/m1", false},
+		{"GET", "//media/m1", false},
+		{"PATCH", "/media/m1", true},
+		{"GET", "/media/m1/content", true},
+		{"GET", "/media", true},
+		{"GET", "/media/", true},
 		{"GET", "/creators", false},
 		{"get", "/creators", false},
 		{"POST", "/creators", true},

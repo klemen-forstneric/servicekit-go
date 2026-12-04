@@ -114,7 +114,7 @@ const headerForwardedFor = "X-Forwarded-For"
 const DefaultMaxBodyBytes = 64 << 10
 
 // RecordConfig tunes what Record logs. SkipPaths matches exactly; SkipBodyPaths
-// matches by prefix; SkipBodyRoutes matches a method and an exact path.
+// matches by prefix; SkipBodyRoutes matches a method and a path pattern.
 // RedactHeaders, RedactQuery and RedactBodyKeys extend the credentials Record
 // always redacts; they cannot un-redact them.
 type RecordConfig struct {
@@ -130,7 +130,8 @@ type RecordConfig struct {
 	RedactBodyKeys []string
 }
 
-// Route is one endpoint: a method and an exact path. An empty Method is GET.
+// Route is one endpoint: a method and a path pattern (see httpx.PathMatches).
+// An empty Method is GET.
 type Route struct {
 	Method string
 	Path   string
@@ -141,7 +142,7 @@ func (r Route) matches(method, path string) bool {
 	if m == "" {
 		m = http.MethodGet
 	}
-	return path == r.Path && strings.EqualFold(method, m)
+	return httpx.PathMatches(r.Path, path) && strings.EqualFold(method, m)
 }
 
 // LogsBody reports whether Record logs the bodies of a request to method and

@@ -232,13 +232,17 @@ func TestRecord_SkipsBodiesByPrefix(t *testing.T) {
 func TestRecordConfig_LogsBody(t *testing.T) {
 	cfg := fiberx.RecordConfig{
 		SkipBodyPaths:  []string{"/auth/"},
-		SkipBodyRoutes: []fiberx.Route{{Path: "/creators"}, {Method: "POST", Path: "/uploads"}},
+		SkipBodyRoutes: []fiberx.Route{{Path: "/creators"}, {Method: "POST", Path: "/uploads"}, {Path: "/media/:id"}},
 	}
 
 	for _, tc := range []struct {
 		method, path string
 		logs         bool
 	}{
+		{"GET", "/media/m1", false},
+		{"PATCH", "/media/m1", true},
+		{"GET", "/media/m1/content", true},
+		{"GET", "/media/", true},
 		{"GET", "/creators", false},
 		{"get", "/creators", false},
 		{"POST", "/creators", true},

@@ -99,7 +99,7 @@ func normalizeKey(key string) string {
 }
 
 // RecordConfig tunes what Record logs. SkipPaths matches exactly; SkipBodyPaths
-// matches by prefix; SkipBodyRoutes matches a method and an exact path. Each
+// matches by prefix; SkipBodyRoutes matches a method and a path pattern. Each
 // matches the path as sent or cleaned, so //auth/login counts as /auth/login.
 // RedactHeaders and RedactQuery extend the credentials Record always redacts;
 // they cannot un-redact them.
@@ -112,7 +112,8 @@ type RecordConfig struct {
 	MaxBodyBytes   int
 }
 
-// Route is one endpoint: a method and an exact path. An empty Method is GET.
+// Route is one endpoint: a method and a path pattern (see PathMatches). An
+// empty Method is GET.
 type Route struct {
 	Method string
 	Path   string
@@ -123,7 +124,26 @@ func (r Route) matches(method, path string) bool {
 	if m == "" {
 		m = http.MethodGet
 	}
-	return path == r.Path && strings.EqualFold(method, m)
+	return PathMatches(r.Path, path) && strings.EqualFold(method, m)
+}
+
+// PathMatches reports whether path matches pattern. A pattern segment that
+// starts with ':' matches any one non-empty segment, as in /creators/:id.
+func PathMatches(pattern, path string) bool {
+	want := strings.Split(pattern, "/")
+	got := strings.Split(path, "/")
+	if len(want) != len(got) {
+		return false
+	}
+	for i, w := range want {
+		if strings.HasPrefix(w, ":") && got[i] != "" {
+			continue
+		}
+		if w != got[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // LogsBody reports whether Record logs the bodies of a request to method and
