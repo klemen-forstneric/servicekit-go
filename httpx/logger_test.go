@@ -114,6 +114,44 @@ func TestLoggerTransportLogsTransportFailure(t *testing.T) {
 	assert.ErrorIs(t, l.value(t, 1, "error").(error), want)
 }
 
+type failingBody struct {
+	partial []byte
+	read    bool
+	err     error
+}
+
+func (f *failingBody) Read(p []byte) (int, error) {
+	if !f.read && len(f.partial) > 0 {
+		f.read = true
+		return copy(p, f.partial), nil
+	}
+	return 0, f.err
+}
+
+func (f *failingBody) Close() error { return nil }
+
+func TestLoggerTransportPropagatesResponseBodyReadError(t *testing.T) {
+	l := &recLogger{}
+	want := errors.New("unexpected EOF")
+	c := &http.Client{Transport: httpx.NewLoggerTransport(l, roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusCreated,
+			Body:       &failingBody{partial: []byte(`{"status":`), err: want},
+			Request:    r,
+		}, nil
+	}), httpx.LoggerTransportConfig{})}
+
+	resp, err := c.Get("https://example.invalid/payment")
+
+	assert.Nil(t, resp)
+	require.ErrorIs(t, err, want)
+	require.Len(t, l.lines, 2)
+	assert.Equal(t, "Failed to read HTTP response body", l.lines[1].msg)
+	assert.ErrorIs(t, l.value(t, 1, "error").(error), want)
+	assert.Equal(t, http.StatusCreated, l.value(t, 1, "status_code"))
+	assert.Equal(t, `{"status":`, l.value(t, 1, "body"))
+}
+
 type roundTripperFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

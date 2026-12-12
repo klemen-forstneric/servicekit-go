@@ -280,7 +280,7 @@ func (r *recorder) Write(b []byte) (int, error) {
 // readAndRestore reads at most limit bytes for logging and stitches the rest
 // of the body back unread, so a large upload is never fully buffered here.
 func readAndRestore(r *http.Request, limit int) []byte {
-	head, body := readAndRestoreBody(r.Body, limit)
+	head, body, _ := readAndRestoreBody(r.Body, limit)
 	r.Body = body
 	return head
 }
@@ -289,18 +289,28 @@ func readAndRestore(r *http.Request, limit int) []byte {
 // rest back unread, so a large payload is never fully buffered here and the
 // caller still receives every byte.
 //
-// A read error still yields the bytes read so far; dropping them would leave
-// the body drained and silently truncate the payload.
-func readAndRestoreBody(body io.ReadCloser, limit int) ([]byte, io.ReadCloser) {
+// On a read error, the error is both returned and replayed after the partial
+// bytes on the restored body so callers never mistake a broken stream for EOF.
+func readAndRestoreBody(body io.ReadCloser, limit int) ([]byte, io.ReadCloser, error) {
 	if body == nil {
-		return nil, nil
+		return nil, nil, nil
 	}
-	head, _ := io.ReadAll(io.LimitReader(body, int64(limit)))
+	head, err := io.ReadAll(io.LimitReader(body, int64(limit)))
+	if err != nil {
+		return head, struct {
+			io.Reader
+			io.Closer
+		}{io.MultiReader(bytes.NewReader(head), errReader{err: err}), body}, err
+	}
 	return head, struct {
 		io.Reader
 		io.Closer
-	}{io.MultiReader(bytes.NewReader(head), body), body}
+	}{io.MultiReader(bytes.NewReader(head), body), body}, nil
 }
+
+type errReader struct{ err error }
+
+func (e errReader) Read([]byte) (int, error) { return 0, e.err }
 
 func decodeBody(raw []byte) any {
 	if len(raw) == 0 {

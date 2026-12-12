@@ -61,8 +61,14 @@ func (t *LoggerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	ctx := req.Context()
 	url := outboundURL(req, t.redactQuery)
 
-	reqBody, body := readAndRestoreBody(req.Body, t.maxBody)
+	reqBody, body, err := readAndRestoreBody(req.Body, t.maxBody)
 	req.Body = body
+	if err != nil {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, err
+	}
 
 	t.l.Info(ctx, "Outgoing HTTP request",
 		logFieldHTTPMethod, req.Method,
@@ -84,7 +90,18 @@ func (t *LoggerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 
-	respBody, body := readAndRestoreBody(resp.Body, t.maxBody)
+	respBody, body, readErr := readAndRestoreBody(resp.Body, t.maxBody)
+	if readErr != nil {
+		_ = resp.Body.Close()
+		t.l.Error(ctx, "Failed to read HTTP response body", readErr,
+			logFieldStatusCode, resp.StatusCode,
+			logFieldHTTPMethod, req.Method,
+			logFieldURL, url,
+			logFieldElapsedMs, elapsed.Milliseconds(),
+			logFieldBody, decodeBody(respBody),
+		)
+		return nil, readErr
+	}
 	resp.Body = body
 
 	t.l.Info(ctx, "Received HTTP response",
