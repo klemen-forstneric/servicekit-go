@@ -110,13 +110,24 @@ func (s *muxSuite) TestRunsMiddlewareForAnUnknownRoute() {
 	s.Equal([]string{"first in", "first out"}, s.calls)
 }
 
-func (s *muxSuite) TestIgnoresNextInTheLastHandler() {
-	s.mux.Get("/items", s.middleware("last"))
+func (s *muxSuite) TestAnswers500WhenARouteHasNoHandler() {
+	s.mux.Get("/items", s.middleware("route"))
 
 	rec := s.serve("GET", "/items")
 
-	s.Equal(http.StatusOK, rec.Code)
-	s.Equal([]string{"last in", "last out"}, s.calls)
+	s.Equal(http.StatusInternalServerError, rec.Code)
+	s.JSONEq(`{"data":null,"error":"internal server error"}`, rec.Body.String())
+}
+
+func (s *muxSuite) TestAnswers500WhenMiddlewareDropsTheContext() {
+	s.mux.Get("/items", func(w http.ResponseWriter, r *http.Request) {
+		httpx.Next(w, r.WithContext(context.Background()))
+	}, s.handler)
+
+	rec := s.serve("GET", "/items")
+
+	s.Equal(http.StatusInternalServerError, rec.Code)
+	s.Empty(s.calls)
 }
 
 func (s *muxSuite) TestRegistersEachMethod() {

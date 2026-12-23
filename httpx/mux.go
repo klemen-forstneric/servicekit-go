@@ -14,15 +14,15 @@ type chain []http.HandlerFunc
 
 func (c chain) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if len(c) == 0 {
+		Error(w, http.StatusInternalServerError, ErrInternal)
 		return
 	}
 	c[0](w, r.WithContext(context.WithValue(r.Context(), chainKey{}, c[1:])))
 }
 
 func Next(w http.ResponseWriter, r *http.Request) {
-	if next, ok := r.Context().Value(chainKey{}).(chain); ok {
-		next.ServeHTTP(w, r)
-	}
+	next, _ := r.Context().Value(chainKey{}).(chain)
+	next.ServeHTTP(w, r)
 }
 
 // Mux
