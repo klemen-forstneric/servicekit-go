@@ -46,15 +46,13 @@ func (l *recLogger) value(t *testing.T, idx int, key string) any {
 	return nil
 }
 
-func okHandler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		httpx.JSON(w, http.StatusOK, "hi")
-	})
+func okHandler(w http.ResponseWriter, _ *http.Request) {
+	httpx.JSON(w, http.StatusOK, "hi")
 }
 
 func TestRecordLogsRequestAndResponse(t *testing.T) {
 	l := &recLogger{}
-	h := httpx.Record(l, httpx.RecordConfig{})(okHandler())
+	h := withMiddleware(httpx.Record(l, httpx.RecordConfig{}), okHandler)
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/x", nil))
 
 	require.Len(t, l.lines, 2)
@@ -65,26 +63,24 @@ func TestRecordLogsRequestAndResponse(t *testing.T) {
 
 func TestRecordSkipsConfiguredPathsEntirely(t *testing.T) {
 	l := &recLogger{}
-	h := httpx.Record(l, httpx.RecordConfig{SkipPaths: []string{"/health"}})(okHandler())
+	h := withMiddleware(httpx.Record(l, httpx.RecordConfig{SkipPaths: []string{"/health"}}), okHandler)
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/health", nil))
 
 	assert.Empty(t, l.lines)
 }
 
-// SkipPaths is an exact match, so a longer path with the same prefix is logged.
 func TestRecordSkipPathsIsExact(t *testing.T) {
 	l := &recLogger{}
-	h := httpx.Record(l, httpx.RecordConfig{SkipPaths: []string{"/health"}})(okHandler())
+	h := withMiddleware(httpx.Record(l, httpx.RecordConfig{SkipPaths: []string{"/health"}}), okHandler)
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/healthz", nil))
 
 	assert.Len(t, l.lines, 2)
 }
 
-// The mux routes these spellings to /health, so Record skips them too.
 func TestRecordSkipPathsMatchesTheCleanedPath(t *testing.T) {
 	for _, p := range []string{"//health", "/health/", "/x/../health", "/./health"} {
 		l := &recLogger{}
-		h := httpx.Record(l, httpx.RecordConfig{SkipPaths: []string{"/health"}})(okHandler())
+		h := withMiddleware(httpx.Record(l, httpx.RecordConfig{SkipPaths: []string{"/health"}}), okHandler)
 		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", p, nil))
 
 		assert.Empty(t, l.lines, p)
@@ -93,7 +89,7 @@ func TestRecordSkipPathsMatchesTheCleanedPath(t *testing.T) {
 
 func TestRecordRedactsHeaders(t *testing.T) {
 	l := &recLogger{}
-	h := httpx.Record(l, httpx.RecordConfig{RedactHeaders: []string{"Authorization"}})(okHandler())
+	h := withMiddleware(httpx.Record(l, httpx.RecordConfig{RedactHeaders: []string{"Authorization"}}), okHandler)
 
 	req := httptest.NewRequest("GET", "/x", nil)
 	req.Header.Set("Authorization", "Bearer super-secret")
@@ -105,11 +101,9 @@ func TestRecordRedactsHeaders(t *testing.T) {
 	assert.NotContains(t, headers["Authorization"], "super-secret")
 }
 
-// Redaction must not be opt-in: one forgotten RedactHeaders entry would dump
-// every live session token to the log.
 func TestRecordRedactsCredentialHeadersByDefault(t *testing.T) {
 	l := &recLogger{}
-	h := httpx.Record(l, httpx.RecordConfig{})(okHandler())
+	h := withMiddleware(httpx.Record(l, httpx.RecordConfig{}), okHandler)
 
 	req := httptest.NewRequest("GET", "/x", nil)
 	for _, k := range []string{"Authorization", "Cookie", "Set-Cookie", "Proxy-Authorization", "X-Api-Key"} {
@@ -125,10 +119,9 @@ func TestRecordRedactsCredentialHeadersByDefault(t *testing.T) {
 	require.Len(t, headers, 5)
 }
 
-// A caller-supplied list extends the defaults rather than replacing them.
 func TestRecordRedactHeadersExtendsDefaults(t *testing.T) {
 	l := &recLogger{}
-	h := httpx.Record(l, httpx.RecordConfig{RedactHeaders: []string{"X-Session-Token"}})(okHandler())
+	h := withMiddleware(httpx.Record(l, httpx.RecordConfig{RedactHeaders: []string{"X-Session-Token"}}), okHandler)
 
 	req := httptest.NewRequest("GET", "/x", nil)
 	req.Header.Set("X-Session-Token", "super-secret")
@@ -145,7 +138,7 @@ func TestRecordRedactHeadersExtendsDefaults(t *testing.T) {
 
 func TestRecordRedactHeadersIsCaseInsensitive(t *testing.T) {
 	l := &recLogger{}
-	h := httpx.Record(l, httpx.RecordConfig{RedactHeaders: []string{"x-session-token"}})(okHandler())
+	h := withMiddleware(httpx.Record(l, httpx.RecordConfig{RedactHeaders: []string{"x-session-token"}}), okHandler)
 
 	req := httptest.NewRequest("GET", "/x", nil)
 	req.Header.Set("X-Session-Token", "super-secret")
@@ -157,7 +150,7 @@ func TestRecordRedactHeadersIsCaseInsensitive(t *testing.T) {
 
 func TestRecordRedactsQueryParams(t *testing.T) {
 	l := &recLogger{}
-	h := httpx.Record(l, httpx.RecordConfig{RedactQuery: []string{"token"}})(okHandler())
+	h := withMiddleware(httpx.Record(l, httpx.RecordConfig{RedactQuery: []string{"token"}}), okHandler)
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/ws?token=super-secret&x=1", nil))
 
 	path, _ := l.value(t, 0, "path").(string)
@@ -168,7 +161,7 @@ func TestRecordRedactsQueryParams(t *testing.T) {
 
 func TestRecordRedactsCredentialQueryParamsByDefault(t *testing.T) {
 	l := &recLogger{}
-	h := httpx.Record(l, httpx.RecordConfig{})(okHandler())
+	h := withMiddleware(httpx.Record(l, httpx.RecordConfig{}), okHandler)
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/ws?access_token=super-secret&x=1", nil))
 
 	path, _ := l.value(t, 0, "path").(string)
@@ -200,10 +193,10 @@ func TestRedactKeys(t *testing.T) {
 
 func TestRecordLogsTheDuration(t *testing.T) {
 	l := &recLogger{}
-	h := httpx.Record(l, httpx.RecordConfig{})(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	h := withMiddleware(httpx.Record(l, httpx.RecordConfig{}), func(w http.ResponseWriter, _ *http.Request) {
 		time.Sleep(5 * time.Millisecond)
 		httpx.JSON(w, http.StatusOK, "hi")
-	}))
+	})
 
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/x", nil))
 
@@ -213,10 +206,9 @@ func TestRecordLogsTheDuration(t *testing.T) {
 	assert.Nil(t, l.value(t, 0, "duration"), "only the response line has a duration")
 }
 
-// SkipBodyPaths is a prefix match: the request is still logged, the body is not.
 func TestRecordSkipsBodiesByPrefix(t *testing.T) {
 	l := &recLogger{}
-	h := httpx.Record(l, httpx.RecordConfig{SkipBodyPaths: []string{"/auth/"}})(okHandler())
+	h := withMiddleware(httpx.Record(l, httpx.RecordConfig{SkipBodyPaths: []string{"/auth/"}}), okHandler)
 
 	req := httptest.NewRequest("POST", "/auth/login", strings.NewReader(`{"password":"hunter2"}`))
 	h.ServeHTTP(httptest.NewRecorder(), req)
@@ -228,7 +220,7 @@ func TestRecordSkipsBodiesByPrefix(t *testing.T) {
 
 func TestRecordLogsBodyOnOtherPaths(t *testing.T) {
 	l := &recLogger{}
-	h := httpx.Record(l, httpx.RecordConfig{SkipBodyPaths: []string{"/auth/"}})(okHandler())
+	h := withMiddleware(httpx.Record(l, httpx.RecordConfig{SkipBodyPaths: []string{"/auth/"}}), okHandler)
 
 	req := httptest.NewRequest("POST", "/chats", strings.NewReader(`{"title":"hi"}`))
 	h.ServeHTTP(httptest.NewRecorder(), req)
@@ -271,10 +263,9 @@ func TestRecordConfigLogsBody(t *testing.T) {
 	}
 }
 
-// SkipBodyRoutes still logs the request and response lines, without bodies.
 func TestRecordSkipsBodiesForARoute(t *testing.T) {
 	l := &recLogger{}
-	h := httpx.Record(l, httpx.RecordConfig{SkipBodyRoutes: []httpx.Route{{Path: "/creators"}}})(okHandler())
+	h := withMiddleware(httpx.Record(l, httpx.RecordConfig{SkipBodyRoutes: []httpx.Route{{Path: "/creators"}}}), okHandler)
 
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/creators?first=200", nil))
 
@@ -282,16 +273,15 @@ func TestRecordSkipsBodiesForARoute(t *testing.T) {
 	assert.Nil(t, l.value(t, 1, "body"))
 }
 
-// The handler must still see the body Record consumed for logging.
 func TestRecordRestoresRequestBody(t *testing.T) {
 	l := &recLogger{}
 	var seen string
-	h := httpx.Record(l, httpx.RecordConfig{})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := withMiddleware(httpx.Record(l, httpx.RecordConfig{}), func(w http.ResponseWriter, r *http.Request) {
 		b := make([]byte, 32)
 		n, _ := r.Body.Read(b)
 		seen = string(b[:n])
 		httpx.EmptyJSON(w, http.StatusOK)
-	}))
+	})
 
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/x", strings.NewReader(`{"a":1}`)))
 
@@ -300,7 +290,7 @@ func TestRecordRestoresRequestBody(t *testing.T) {
 
 func TestRecordTruncatesLargeBodies(t *testing.T) {
 	l := &recLogger{}
-	h := httpx.Record(l, httpx.RecordConfig{MaxBodyBytes: 8})(okHandler())
+	h := withMiddleware(httpx.Record(l, httpx.RecordConfig{MaxBodyBytes: 8}), okHandler)
 
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/x", strings.NewReader(strings.Repeat("a", 100))))
 
@@ -308,8 +298,6 @@ func TestRecordTruncatesLargeBodies(t *testing.T) {
 	assert.Len(t, body, 8)
 }
 
-// headThenErrReader yields head once and fails on every read after it, the
-// shape of a connection that drops partway through an upload.
 type headThenErrReader struct {
 	head string
 	sent bool
@@ -323,16 +311,14 @@ func (r *headThenErrReader) Read(p []byte) (int, error) {
 	return copy(p, r.head), nil
 }
 
-// A read error must not cost the handler the bytes Record already consumed for
-// logging — that is silent request truncation.
 func TestRecordRestoresBodyReadBeforeError(t *testing.T) {
 	l := &recLogger{}
 	var seen string
-	h := httpx.Record(l, httpx.RecordConfig{})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := withMiddleware(httpx.Record(l, httpx.RecordConfig{}), func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		seen = string(b)
 		httpx.EmptyJSON(w, http.StatusOK)
-	}))
+	})
 
 	req := httptest.NewRequest("POST", "/x", &headThenErrReader{head: "HEADHEAD"})
 	h.ServeHTTP(httptest.NewRecorder(), req)
@@ -350,8 +336,6 @@ func (h *hijackRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	return nil, nil, nil
 }
 
-// unwrapOnlyWriter is the Go 1.20+ wrapper convention: no Hijacker, no Flusher,
-// just Unwrap, which http.ResponseController walks.
 type unwrapOnlyWriter struct{ inner http.ResponseWriter }
 
 func (w unwrapOnlyWriter) Header() http.Header         { return w.inner.Header() }
@@ -359,48 +343,41 @@ func (w unwrapOnlyWriter) Write(b []byte) (int, error) { return w.inner.Write(b)
 func (w unwrapOnlyWriter) WriteHeader(code int)        { w.inner.WriteHeader(code) }
 func (w unwrapOnlyWriter) Unwrap() http.ResponseWriter { return w.inner }
 
-// Without Unwrap, http.NewResponseController cannot reach the real writer and
-// every WebSocket upgrade behind Record fails.
 func TestRecordResponseWriterSupportsHijack(t *testing.T) {
 	l := &recLogger{}
 	rec := &hijackRecorder{ResponseRecorder: httptest.NewRecorder()}
 
-	h := httpx.Record(l, httpx.RecordConfig{})(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	h := withMiddleware(httpx.Record(l, httpx.RecordConfig{}), func(w http.ResponseWriter, _ *http.Request) {
 		_, _, err := http.NewResponseController(w).Hijack()
 		require.NoError(t, err)
-	}))
+	})
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/ws", nil))
 
 	assert.True(t, rec.hijacked)
 }
 
-// A type assertion for http.Hijacker does not walk Unwrap, so recorder must ask
-// the response controller rather than assert on its immediate writer.
 func TestRecordHijacksThroughUnwrapOnlyWrapper(t *testing.T) {
 	l := &recLogger{}
 	rec := &hijackRecorder{ResponseRecorder: httptest.NewRecorder()}
 
-	h := httpx.Record(l, httpx.RecordConfig{})(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	h := withMiddleware(httpx.Record(l, httpx.RecordConfig{}), func(w http.ResponseWriter, _ *http.Request) {
 		_, _, err := http.NewResponseController(w).Hijack()
 		require.NoError(t, err)
-	}))
+	})
 	h.ServeHTTP(unwrapOnlyWriter{inner: rec}, httptest.NewRequest("GET", "/ws", nil))
 
 	assert.True(t, rec.hijacked)
 	assert.Equal(t, 101, l.value(t, 1, "status_code"))
 }
 
-// A real WebSocket upgrade (as ReverseProxy performs it) never calls
-// WriteHeader — it hijacks and writes the 101 status line straight to the raw
-// connection. Record must learn about the upgrade from the hijack itself.
 func TestRecordDoesNotCaptureUpgradeBody(t *testing.T) {
 	l := &recLogger{}
 	rec := &hijackRecorder{ResponseRecorder: httptest.NewRecorder()}
 
-	h := httpx.Record(l, httpx.RecordConfig{})(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	h := withMiddleware(httpx.Record(l, httpx.RecordConfig{}), func(w http.ResponseWriter, _ *http.Request) {
 		_, _, err := http.NewResponseController(w).Hijack()
 		require.NoError(t, err)
-	}))
+	})
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/ws", nil))
 
 	require.Len(t, l.lines, 2)
@@ -408,16 +385,14 @@ func TestRecordDoesNotCaptureUpgradeBody(t *testing.T) {
 	assert.Nil(t, l.value(t, 1, "body"))
 }
 
-// The bytes beyond MaxBodyBytes are stitched back onto the body unread, not
-// buffered, so a large upload still arrives at the handler in full.
 func TestRecordDoesNotTruncateBodyForHandler(t *testing.T) {
 	l := &recLogger{}
 	var seen string
-	h := httpx.Record(l, httpx.RecordConfig{MaxBodyBytes: 8})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := withMiddleware(httpx.Record(l, httpx.RecordConfig{MaxBodyBytes: 8}), func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		seen = string(b)
 		httpx.EmptyJSON(w, http.StatusOK)
-	}))
+	})
 
 	full := strings.Repeat("a", 100)
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/x", strings.NewReader(full)))

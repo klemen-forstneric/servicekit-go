@@ -82,7 +82,7 @@ func TestJSONUnmarshalableValueYieldsErrorEnvelope(t *testing.T) {
 }
 
 func TestHealthRoutes(t *testing.T) {
-	mux := http.NewServeMux()
+	mux := httpx.NewMux()
 	httpx.SetupHealthRoutes(mux)
 
 	for _, path := range []string{"/", "/health"} {
@@ -96,7 +96,7 @@ func TestHealthRoutes(t *testing.T) {
 }
 
 func TestHealthRootIsExactNotCatchAll(t *testing.T) {
-	mux := http.NewServeMux()
+	mux := httpx.NewMux()
 	httpx.SetupHealthRoutes(mux)
 
 	resp := httptest.NewRecorder()

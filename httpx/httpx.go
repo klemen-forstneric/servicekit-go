@@ -19,6 +19,7 @@ var (
 	ErrMethodNotAllowed = errors.New("method not allowed")
 	ErrInternal         = errors.New("internal server error")
 	ErrBodyTooLarge     = errors.New("request body too large")
+	ErrNoIdempotencyKey = errors.New("httpx: Idempotency-Key header is required")
 )
 
 // envelope
@@ -67,12 +68,12 @@ func MethodNotAllowed(w http.ResponseWriter, _ *http.Request) {
 	Error(w, http.StatusMethodNotAllowed, ErrMethodNotAllowed)
 }
 
-func SetupHealthRoutes(mux *http.ServeMux) {
+func SetupHealthRoutes(mux *Mux) {
 	health := func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"status":"ok"}`))
 	}
 
-	mux.HandleFunc("GET /{$}", health)
-	mux.HandleFunc("GET /health", health)
+	mux.Get("/{$}", health)
+	mux.Get("/health", health)
 }
