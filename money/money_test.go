@@ -42,6 +42,16 @@ func TestAdd_KeepsCurrencyAndSums(t *testing.T) {
 	assert.False(t, sum.IsNegative())
 }
 
+func TestAdd_DoesNotCheckThatCurrenciesMatch(t *testing.T) {
+	usd, _ := money.New(decimal.NewFromInt(10), "USD")
+	eur, _ := money.New(decimal.NewFromInt(3), "EUR")
+
+	sum := usd.Add(eur)
+
+	assert.Equal(t, "USD", sum.Currency)
+	assert.True(t, sum.Amount.Equal(decimal.NewFromInt(13)))
+}
+
 func TestSameCurrency(t *testing.T) {
 	a, _ := money.New(decimal.NewFromInt(1), "USD")
 	b, _ := money.New(decimal.NewFromInt(1), "EUR")
@@ -57,7 +67,6 @@ func TestZero_KeepsCurrencyAndClearsAmount(t *testing.T) {
 
 	assert.True(t, z.IsZero())
 	assert.Equal(t, "USD", z.Currency)
-	// Decimal holds a pointer, so confirm the receiver is untouched.
 	assert.True(t, m.Amount.Equal(decimal.NewFromInt(10)))
 }
 

@@ -71,8 +71,6 @@ func TestMethodNotAllowedEnvelope(t *testing.T) {
 	assert.Equal(t, `{"data":null,"error":"method not allowed"}`, w.Body.String())
 }
 
-// Encoding after WriteHeader would commit a success status and then emit a
-// truncated body.
 func TestJSONUnmarshalableValueYieldsErrorEnvelope(t *testing.T) {
 	w := httptest.NewRecorder()
 	httpx.JSON(w, http.StatusOK, struct {
@@ -97,8 +95,6 @@ func TestHealthRoutes(t *testing.T) {
 	}
 }
 
-// The health handler is registered for the exact root, not as a catch-all, so
-// an unregistered path still falls through to the mux's own 404.
 func TestHealthRootIsExactNotCatchAll(t *testing.T) {
 	mux := http.NewServeMux()
 	httpx.SetupHealthRoutes(mux)
