@@ -1,10 +1,12 @@
 package httpx_test
 
 import (
+	"encoding/json/v2"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -13,8 +15,6 @@ import (
 	"github.com/klemen-forstneric/servicekit-go/httpx"
 )
 
-// The envelope bytes must match fiberx exactly — the eight-service migration
-// rests on it — so these assert raw strings, not JSONEq.
 func TestJSONEnvelope(t *testing.T) {
 	w := httptest.NewRecorder()
 	httpx.JSON(w, http.StatusOK, map[string]int{"x": 1})
@@ -38,6 +38,21 @@ func TestErrorEnvelope(t *testing.T) {
 
 	assert.Equal(t, 400, w.Code)
 	assert.Equal(t, `{"data":null,"error":"boom"}`, w.Body.String())
+}
+
+func TestErrorKeepsItsStatusOnInvalidUTF8(t *testing.T) {
+	w := httptest.NewRecorder()
+	httpx.Error(w, http.StatusBadRequest, errors.New("bad id \xff"))
+
+	assert.Equal(t, 400, w.Code)
+	assert.Equal(t, "{\"data\":null,\"error\":\"bad id \ufffd\"}", w.Body.String())
+}
+
+func TestJSONWritesANilSliceAsAnEmptyArray(t *testing.T) {
+	w := httptest.NewRecorder()
+	httpx.JSON(w, http.StatusOK, []int(nil))
+
+	assert.Equal(t, `{"data":[],"error":null}`, w.Body.String())
 }
 
 func TestNotFoundEnvelope(t *testing.T) {
@@ -92,4 +107,53 @@ func TestHealthRootIsExactNotCatchAll(t *testing.T) {
 	mux.ServeHTTP(resp, httptest.NewRequest("GET", "/something-else", nil))
 
 	assert.Equal(t, 404, resp.Code)
+}
+
+type unmarshalTarget struct {
+	Items []struct {
+		N int `json:"n"`
+	} `json:"items"`
+}
+
+func TestUnmarshalJSON(t *testing.T) {
+	var got unmarshalTarget
+	err := httpx.UnmarshalJSON(httptest.NewRequest("POST", "/", strings.NewReader(`{"items":[{"n":3}]}`+"\n")), &got)
+
+	require.NoError(t, err)
+	require.Len(t, got.Items, 1)
+	assert.Equal(t, 3, got.Items[0].N)
+}
+
+func TestUnmarshalJSONRejects(t *testing.T) {
+	for name, tc := range map[string]struct{ body, reason string }{
+		"empty body":     {``, "EOF"},
+		"malformed":      {`{`, "EOF"},
+		"duplicate key":  {`{"items":[],"items":[]}`, "duplicate"},
+		"trailing value": {`{"items":[]}{}`, "after top-level value"},
+		"wrong type":     {`{"items":[{"n":1},{"n":"x"}]}`, "/items/1/n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var got unmarshalTarget
+			err := httpx.UnmarshalJSON(httptest.NewRequest("POST", "/", strings.NewReader(tc.body)), &got)
+
+			assert.ErrorContains(t, err, tc.reason)
+		})
+	}
+}
+
+func TestUnmarshalJSONRejectsUnknownFieldsOnlyWhenAsked(t *testing.T) {
+	request := func() *http.Request {
+		return httptest.NewRequest("POST", "/", strings.NewReader(`{"nope":1}`))
+	}
+
+	assert.NoError(t, httpx.UnmarshalJSON(request(), &unmarshalTarget{}))
+	assert.ErrorContains(t, httpx.UnmarshalJSON(request(), &unmarshalTarget{}, json.RejectUnknownMembers(true)), `"nope"`)
+}
+
+func TestUnmarshalJSONKeepsTheBodyLimitError(t *testing.T) {
+	r := httptest.NewRequest("POST", "/", strings.NewReader(`{"items":[]}`))
+	r.Body = http.MaxBytesReader(httptest.NewRecorder(), r.Body, 5)
+
+	var tooLarge *http.MaxBytesError
+	assert.ErrorAs(t, httpx.UnmarshalJSON(r, &unmarshalTarget{}), &tooLarge)
 }

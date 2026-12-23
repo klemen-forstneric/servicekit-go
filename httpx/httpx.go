@@ -3,7 +3,8 @@
 package httpx
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"net/http"
 )
@@ -33,7 +34,7 @@ type envelope struct {
 // does not, and would pair a success status with a truncated body when the value
 // fails to marshal.
 func write(w http.ResponseWriter, status int, data any, errMsg *string) {
-	body, err := json.Marshal(envelope{Data: data, Error: errMsg})
+	body, err := json.Marshal(envelope{Data: data, Error: errMsg}, jsontext.AllowInvalidUTF8(true))
 	if err != nil {
 		Error(w, http.StatusInternalServerError, ErrInternal)
 		return
@@ -42,6 +43,10 @@ func write(w http.ResponseWriter, status int, data any, errMsg *string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_, _ = w.Write(body)
+}
+
+func UnmarshalJSON(r *http.Request, v any, opts ...json.Options) error {
+	return json.UnmarshalRead(r.Body, v, opts...)
 }
 
 func JSON(w http.ResponseWriter, status int, data any) { write(w, status, data, nil) }
